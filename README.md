@@ -71,24 +71,30 @@ originais da oportunidade.
 
 **2. `Adicionar tag de contato`** → `cc`
 
-**3. `Adicionar tag de contato`** → `ev`
-
-(Podem ser uma ação só com as duas tags. Duas ações separadas funcionam igual.)
-
-**4. `Wait`**
+**3. `Wait`**
 
 - Tipo: `Por um período de tempo determinado`
 - Período: `1`
 - Unidade: `days`
 - Janela de avanço: OFF
 
-**5. `Remova tag de contato`**
+**4. `Remova tag de contato`**
 
 - REMOVER TODAS AS TAGS: OFF
 - TAGS: `#01 - novo leads`, `#02 - preço enviado`, `nova demanda`, `#03 - vendido`
 
 Remover `#03 - vendido` é obrigatório — o trigger só dispara quando a tag vai
 de ausente para presente. Sem remover, a segunda venda nunca dispara.
+
+**5. `Adicionar tag de contato`** → `ev`
+
+> **A ordem importa.** `ev` tem que entrar **depois** do Wait, não antes.
+> A tag `ev` é o que arma o `#04`. Se ela entrar logo após a venda, qualquer
+> "obrigada!" do cliente nos minutos seguintes recicla o card. Colocada no fim,
+> o Wait vira uma janela real de silêncio: durante 24h nada tira o card de
+> `Vendido`.
+>
+> `cc` continua no início — é histórico de venda, não gatilho.
 
 ### 2.3 Configurações
 
@@ -115,17 +121,48 @@ Criar ou atualizar oportunidade  ->  Vendido, status won
 Adicionar tag  ->  cc
   |
   v
-Adicionar tag  ->  ev
-  |
-  v
 Wait  ->  1 dia
   |
   v
 Remove Tag  ->  #01, #02, nova demanda, #03
   |
   v
+Adicionar tag  ->  ev        (arma o #04 só agora)
+  |
+  v
 FIM
 ```
+
+### 2.5 Como calibrar o Wait
+
+O Wait define a janela de silêncio pós-venda: quanto tempo o card fica em
+`Vendido` sem que nada o recicle automaticamente.
+
+Os dois erros não custam igual:
+
+- **Curto demais** — o "obrigada", o "chegou?", a foto do produto recebido, tudo
+  isso tira o card de `Vendido`. Métrica suja, card fantasma no topo do funil.
+- **Longo demais** — demanda nova dentro da janela não recicla sozinha; o
+  vendedor move o card na mão. Custo baixo.
+
+Errar para o lado longo. Padrão: **1 dia**. Ciclo de recompra de cosmético é de
+semanas, então 1 a 3 dias não atrapalha nada.
+
+Para ajustar depois: rodar 2 semanas e olhar `#04 > Registros de execução`.
+Muitas execuções que não eram demanda real → subir para 3 ou 7 dias. Nenhuma
+execução em 2 semanas → conferir se o problema é o tempo ou se ninguém está
+usando a tag `#03 - vendido`.
+
+**Variante com dois Waits** (opcional): se for preciso registrar uma segunda
+venda no mesmo dia, o Wait único atrapalha — a tag `#03 - vendido` só sai depois
+de 24h e o trigger não redispara. Nesse caso, dividir:
+
+```
+... -> Add Tag cc -> Wait 2 horas -> Remove Tag -> Wait 3 dias -> Add Tag ev
+```
+
+O primeiro Wait libera o gatilho cedo; o segundo mantém a janela de silêncio
+longa. Só implementar se a segunda venda no mesmo dia for frequente.
 
 ---
 
@@ -228,12 +265,12 @@ Vendedor adiciona tag "#03 - vendido"
    |
    v
 [#03] card -> Vendido (GANHO)
-      contato ganha cc + ev
+      contato ganha cc
    |
-   | 24 horas
+   | 24 horas — janela de silêncio, nada recicla o card
    v
 [#03] tags de etapa removidas (#01, #02, nova demanda, #03)
-      cc e ev permanecem
+      contato ganha ev  ->  #04 fica armado
    |
    | cliente manda mensagem (dias, meses depois)
    v
@@ -263,8 +300,9 @@ Sempre rodar antes de entregar para o cliente.
 ### Ciclo 1
 
 5. Adicionar tag `#03 - vendido` no contato de teste.
-6. Em ~10s conferir: card em `Vendido` com selo `GANHO`; contato tem `cc` e `ev`.
-7. Após 2 min conferir: `#03 - vendido` removida; `cc` e `ev` permanecem.
+6. Em ~10s conferir: card em `Vendido` com selo `GANHO`; contato tem `cc`
+   (ainda **não** deve ter `ev`).
+7. Após 2 min conferir: `#03 - vendido` removida; `cc` permanece; `ev` apareceu.
 8. Do celular, mandar WhatsApp para o número do negócio.
 9. Conferir: card em `Nova Oportunidade`, status aberto, sem selo GANHO;
    `ev` removida; `cc` permanece.
@@ -293,7 +331,7 @@ Sempre rodar antes de entregar para o cliente.
 | `#04` cai sempre na branch `None` | Nome das tags diferente (conferir minúsculas: `cc`, `ev`) |
 | Segunda venda não dispara o `#03` | Tag `#03 - vendido` não removida; ou Wait de 24h ainda rodando; ou `Habilitar reentrada` OFF |
 | Total de oportunidades sobe | `PERMITIR OPORTUNIDADES DUPLICADAS` ligado; ou status `won` impedindo a atualização — nesse caso deixar STATUS vazio no `#03` |
-| Card volta sozinho sem demanda real | Cliente mandou "obrigada" após as 24h. Aumentar o Wait do `#03` |
+| Card volta sozinho sem demanda real | `Add Tag ev` está **antes** do Wait — mover para depois do `Remove Tag`. Se já estiver depois, aumentar o Wait |
 
 Log detalhado ação a ação: aba `Registros de execução` do workflow.
 
@@ -331,6 +369,7 @@ nessa tag, senão cliente antigo recebe spam.
 - [ ] Tags `cc` e `ev` criadas
 - [ ] `#03` — trigger, 5 ações, status `won`, toggle etapa anterior ON, duplicadas OFF
 - [ ] `#03` — Wait `1 days`
+- [ ] `#03` — `Add Tag ev` está **depois** do `Remove Tag`, não antes
 - [ ] `#03` — `cc` e `ev` fora do `Remove Tag`
 - [ ] `#03` — Configurações: reentrada ON, múltiplas oportunidades OFF, parar ao responder OFF
 - [ ] `#04` — 3 triggers com filtro `cc`
